@@ -173,17 +173,17 @@ class Timer(collection.CollectionEntity, RestoreEntity):
             self._listener()
             self._listener = None
 
+        prev_state = self._state
         event = EVENT_TIMER_STARTED
-        if self._state in (STATUS_ACTIVE, STATUS_PAUSED):
+        if prev_state in (STATUS_ACTIVE, STATUS_PAUSED):
             event = EVENT_TIMER_RESTARTED
 
         self._state = STATUS_ACTIVE
         start = dt_util.utcnow().replace(microsecond=0)
 
-        # Set remaining and running duration unless resuming or restarting
         if duration:
             self._remaining = self._running_duration = duration
-        elif not self._remaining:
+        elif prev_state != STATUS_PAUSED or not self._remaining:
             self._remaining = self._running_duration
 
         self._end = start + self._remaining

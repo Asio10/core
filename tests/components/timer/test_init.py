@@ -1448,6 +1448,77 @@ async def test_restore_active_resume(
     assert len(events) == 1
 
 
+@pytest.mark.freeze_time("2023-06-05 17:47:50")
+async def test_restore_active_restart_uses_full_duration(
+    hass: HomeAssistant,
+) -> None:
+    """Test calling start on a restored active timer resets to full duration."""
+    utc_now = utcnow()
+    finish = utc_now + timedelta(seconds=30)
+    simulated_restore_now = utc_now + timedelta(seconds=15)
+    simulated_restart_now = utc_now + timedelta(seconds=20)
+    stored_state = StoredState(
+        State(
+            "timer.test",
+            STATUS_ACTIVE,
+            {
+                TimerEntityStateAttribute.DURATION: "0:00:30",
+                TimerEntityStateAttribute.FINISHES_AT: finish.isoformat(),
+                TimerEntityStateAttribute.LAST_TRANSITION: "started",
+            },
+        ),
+        None,
+        utc_now,
+    )
+
+    data = async_get(hass)
+    await data.store.async_save([stored_state.as_dict()])
+    await data.async_load()
+
+    entity = Timer.from_storage(
+        {
+            CONF_ID: "test",
+            CONF_NAME: "test",
+            CONF_DURATION: "0:01:00",
+            CONF_RESTORE: True,
+        }
+    )
+    entity.hass = hass
+    entity.entity_id = "timer.test"
+
+    with patch(
+        "homeassistant.components.timer.entity.dt_util.utcnow",
+        return_value=simulated_restore_now,
+    ):
+        await entity.async_added_to_hass()
+        await hass.async_block_till_done()
+
+    assert entity.state == STATUS_ACTIVE
+    assert entity.extra_state_attributes[TimerEntityStateAttribute.REMAINING] == (
+        "0:00:15"
+    )
+
+    with patch(
+        "homeassistant.components.timer.entity.dt_util.utcnow",
+        return_value=simulated_restart_now,
+    ):
+        entity.async_start()
+        await hass.async_block_till_done()
+
+    expected_finish = simulated_restart_now + timedelta(seconds=30)
+    assert entity.state == STATUS_ACTIVE
+    assert entity.extra_state_attributes[TimerEntityStateAttribute.DURATION] == (
+        "0:00:30"
+    )
+    assert entity.extra_state_attributes[TimerEntityStateAttribute.REMAINING] == (
+        "0:00:30"
+    )
+    assert (
+        entity.extra_state_attributes[TimerEntityStateAttribute.FINISHES_AT]
+        == expected_finish.isoformat()
+    )
+
+
 @pytest.mark.parametrize("last_transition", [None, "started", "restarted"])
 async def test_restore_active_finished_outside_grace(
     hass: HomeAssistant, last_transition: str | None
